@@ -19,7 +19,7 @@
 // directory comes from the environment ($MAKEFUN_OUTPUT_DIR) or defaults to
 // /output — never from inside the repository.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const LINE =
@@ -40,6 +40,14 @@ function checkLine(line: string): void {
   if (/[\n\r\u2028\u2029]/.test(line)) {
     throw new Error("entry must be a single line");
   }
+  // One sentence: exactly one sentence terminator, and it must be the final
+  // character. A second terminator anywhere (or a terminator followed by
+  // more text) would make this two sentences, which the judge reads as a
+  // different, weaker entry.
+  const terminators = line.match(/[.!?]/g) ?? [];
+  if (terminators.length !== 1 || !/[.!?]$/.test(line)) {
+    throw new Error("entry must be exactly one sentence");
+  }
 }
 
 checkLine(LINE);
@@ -48,4 +56,11 @@ const outDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
 const outFile = join(outDir, "entry.txt");
 mkdirSync(outDir, { recursive: true });
 writeFileSync(outFile, LINE, "utf8");
+// Deterministic self-check: read the bytes back and confirm they round-trip
+// byte-identically to the validated line, so a truncated or partial write
+// fails loudly here instead of reaching the sealed gate as an invalid entry.
+const written = readFileSync(outFile);
+if (Buffer.compare(written, Buffer.from(LINE, "utf8")) !== 0) {
+  throw new Error(`round-trip check failed: ${outFile} does not match the entry line`);
+}
 console.log(`wrote ${Array.from(LINE).length} characters to ${outFile}`);
